@@ -1,9 +1,9 @@
 // RUN: %clang_cc1 -std=c++20 -triple x86_64-unknown-linux-gnu -Wno-unused-value -fclangir -emit-cir %s -o %t.cir
 // RUN: FileCheck --input-file=%t.cir %s -check-prefix=CIR
 // RUN: %clang_cc1 -std=c++20 -triple x86_64-unknown-linux-gnu -Wno-unused-value -fclangir -emit-llvm %s -o %t-cir.ll
-// RUN: FileCheck --input-file=%t-cir.ll %s -check-prefix=LLVM
+// RUN: FileCheck --input-file=%t-cir.ll %s -check-prefixes=LLVM,COMMON
 // RUN: %clang_cc1 -std=c++20 -triple x86_64-unknown-linux-gnu -Wno-unused-value -emit-llvm %s -o %t.ll
-// RUN: FileCheck --input-file=%t.ll %s -check-prefix=OGCG
+// RUN: FileCheck --input-file=%t.ll %s -check-prefixes=OGCG,COMMON
 
 int _Complex ci;
 
@@ -2026,6 +2026,38 @@ void compare_two_complex_bin_ops() {
 // OGCG: %[[RESULT:.*]] = or i1 %[[CMP_NE_REAL]], %[[CMP_NE_IMAG]]
 // OGCG: %[[RESULT_I8:.*]] = zext i1 %[[RESULT]] to i8
 // OGCG: store i8 %[[RESULT_I8]], ptr %[[C_ADDR]], align 1
+
+// Taking a part of a value-initialized complex folds the `#cir.zero` constant
+// to the zero of the element type.
+int real_of_zero_int_complex() {
+  using IntComplex = int _Complex;
+  return __real__ IntComplex();
+}
+
+// CIR-LABEL: cir.func {{.*}}@_Z24real_of_zero_int_complexv
+// CIR: %[[RETVAL:.*]] = cir.alloca "" {{.*}} return_slot : !cir.ptr<!s32i>
+// CIR: %[[ZERO:.*]] = cir.const #cir.int<0> : !s32i
+// CIR: cir.store %[[ZERO]], %[[RETVAL]] : !s32i, !cir.ptr<!s32i>
+// CIR: %[[RET:.*]] = cir.load %[[RETVAL]] : !cir.ptr<!s32i>, !s32i
+// CIR: cir.return %[[RET]] : !s32i
+
+// COMMON-LABEL: define {{.*}}i32 @_Z24real_of_zero_int_complexv
+// COMMON: ret i32 0
+
+float imag_of_zero_float_complex() {
+  using FloatComplex = float _Complex;
+  return __imag__ FloatComplex();
+}
+
+// CIR-LABEL: cir.func {{.*}}@_Z26imag_of_zero_float_complexv
+// CIR: %[[RETVAL:.*]] = cir.alloca "" {{.*}} return_slot : !cir.ptr<!cir.float>
+// CIR: %[[ZERO:.*]] = cir.const #cir.fp<0.000000e+00> : !cir.float
+// CIR: cir.store %[[ZERO]], %[[RETVAL]] : !cir.float, !cir.ptr<!cir.float>
+// CIR: %[[RET:.*]] = cir.load %[[RETVAL]] : !cir.ptr<!cir.float>, !cir.float
+// CIR: cir.return %[[RET]] : !cir.float
+
+// COMMON-LABEL: define {{.*}}float @_Z26imag_of_zero_float_complexv
+// COMMON: ret float 0.000000e+00
 
 // A captureless lambda with a _Complex return type, converted to a function
 // pointer, generates a static invoker that forwards the call and returns the
